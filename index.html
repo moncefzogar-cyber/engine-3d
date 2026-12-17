@@ -1,0 +1,1769 @@
+```html
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>مختبر تفكيك محرك السيارة ثلاثي الأبعاد</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&family=Inter:wght@400;600;700&display=swap');
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
+      font-family: 'Cairo', 'Inter', system-ui, sans-serif;
+      background-color: #090d14; color: #e2e8f0;
+      user-select: none; -webkit-user-select: none;
+    }
+    canvas { display: block; touch-action: none; }
+    .glass {
+      background: rgba(15, 23, 42, 0.78);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid rgba(148, 163, 184, 0.16);
+    }
+    .scrollbar-thin::-webkit-scrollbar { width: 5px; height: 5px; }
+    .scrollbar-thin::-webkit-scrollbar-track { background: transparent; }
+    .scrollbar-thin::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.25); border-radius: 9999px; }
+    input[type="range"] {
+      -webkit-appearance: none; appearance: none; background: transparent; cursor: pointer;
+    }
+    input[type="range"]::-webkit-slider-runnable-track {
+      height: 6px; border-radius: 9999px; background: rgba(148, 163, 184, 0.25);
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none; appearance: none;
+      width: 16px; height: 16px; border-radius: 50%;
+      background: #38bdf8; margin-top: -5px;
+      box-shadow: 0 0 10px rgba(56, 189, 248, 0.6);
+      border: 2px solid #0f172a;
+    }
+    @keyframes pulseGlow {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(56, 189, 248, 0.4); }
+      50% { box-shadow: 0 0 0 6px rgba(56, 189, 248, 0); }
+    }
+    .pulse-guide { animation: pulseGlow 2s infinite; }
+  </style>
+</head>
+<body class="relative w-full h-full overflow-hidden">
+
+  <!-- 3D Canvas Container -->
+  <div id="canvas-container" class="absolute inset-0 w-full h-full cursor-grab active:cursor-grabbing"></div>
+
+  <!-- Top Bar -->
+  <header class="absolute top-3 left-3 right-3 z-20 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
+    <!-- Brand & Progress -->
+    <div class="glass rounded-2xl px-3.5 py-2 flex items-center gap-3 pointer-events-auto shadow-xl">
+      <div class="w-9 h-9 rounded-xl bg-sky-500/20 border border-sky-400/30 flex items-center justify-center text-sky-400">
+        <i data-lucide="cog" class="w-5 h-5"></i>
+      </div>
+      <div>
+        <h1 class="text-sm sm:text-base font-bold text-white leading-tight">مفكك محرك السيارة 3D</h1>
+        <div class="flex items-center gap-2 text-[11px] text-slate-400">
+          <span>محرك 4 أسطوانات DOHC</span>
+          <span>•</span>
+          <span id="progress-text" class="text-sky-400 font-semibold">تم فك 0 / 12</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Mode & Quick Actions -->
+    <div class="flex items-center gap-1.5 sm:gap-2 pointer-events-auto">
+      <div class="glass rounded-xl p-1 flex items-center text-xs">
+        <button id="btn-mode-guided" class="px-2.5 py-1.5 rounded-lg font-semibold transition-all bg-sky-500 text-slate-950" title="تفكيك بالترتيب الميكانيكي الصحيح">
+          ترتيب إرشادي
+        </button>
+        <button id="btn-mode-free" class="px-2.5 py-1.5 rounded-lg font-semibold transition-all text-slate-300 hover:text-white" title="فك أي قطعة بحرية">
+          وضع حر
+        </button>
+      </div>
+
+      <button id="btn-quick-click" class="glass rounded-xl px-2.5 py-2 text-xs font-semibold flex items-center gap-1.5 text-slate-200 hover:bg-slate-800/80 transition" title="عند التفعيل، النقر على القطعة يفكها فوراً">
+        <i data-lucide="mouse-pointer-click" class="w-4 h-4 text-amber-400"></i>
+        <span class="hidden md:inline">فك بالنقر المباشر:</span>
+        <span id="quick-click-state" class="text-slate-400">إيقاف</span>
+      </button>
+
+      <button id="btn-sound" class="glass rounded-xl p-2 text-slate-300 hover:text-white transition" title="تشغيل/كتم الصوت">
+        <i data-lucide="volume-2" class="w-4 h-4"></i>
+      </button>
+
+      <button id="btn-toggle-panel" class="glass rounded-xl p-2 text-slate-200 hover:text-white transition lg:hidden" title="قائمة القطع">
+        <i data-lucide="layers" class="w-4 h-4"></i>
+      </button>
+    </div>
+  </header>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="fixed top-20 left-1/2 -translate-x-1/2 z-30 pointer-events-none opacity-0 transition-all duration-300 translate-y-[-8px]">
+    <div id="toast-inner" class="glass px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold shadow-2xl flex items-center gap-2 border-sky-500/40 text-sky-100">
+      <i data-lucide="info" class="w-4 h-4 text-sky-400 shrink-0"></i>
+      <span id="toast-msg"></span>
+    </div>
+  </div>
+
+  <!-- Right Side Panel: Parts List & Inspector -->
+  <aside id="side-panel" class="fixed top-20 bottom-24 right-3 z-20 w-72 sm:w-80 flex flex-col gap-2.5 transition-transform duration-300 translate-x-[120%] lg:translate-x-0 pointer-events-none">
+    
+    <!-- Selected Part Inspector Card -->
+    <div class="glass rounded-2xl p-3.5 pointer-events-auto shadow-2xl shrink-0">
+      <div class="flex items-start justify-between gap-2 mb-2">
+        <div>
+          <span id="insp-badge" class="inline-block text-[10px] font-bold px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-300 border border-sky-500/30 mb-1">اختر قطعة للفحص</span>
+          <h2 id="insp-title" class="text-sm sm:text-base font-bold text-white">انقر على أي جزء من المحرك</h2>
+          <p id="insp-en" class="text-[11px] text-slate-400 font-mono">Click any engine component</p>
+        </div>
+        <button id="btn-close-panel" class="lg:hidden p-1 text-slate-400 hover:text-white">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <p id="insp-desc" class="text-xs text-slate-300 leading-relaxed mb-3">
+        يمكنك تدوير المحرك بالسحب، والتكبير بعجلة الفأرة، أو النقر على أي قطعة لمعرفة وظيفتها وفكها قطعة قطعة.
+      </p>
+
+      <div id="insp-meta" class="hidden grid grid-cols-2 gap-1.5 mb-3 text-[11px]">
+        <div class="bg-slate-900/70 rounded-lg px-2.5 py-1.5 border border-slate-800">
+          <span class="text-slate-400 block">المادة:</span>
+          <span id="insp-material" class="text-slate-200 font-semibold">-</span>
+        </div>
+        <div class="bg-slate-900/70 rounded-lg px-2.5 py-1.5 border border-slate-800">
+          <span class="text-slate-400 block">الترتيب:</span>
+          <span id="insp-order" class="text-slate-200 font-semibold">-</span>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2">
+        <button id="btn-action-part" disabled class="flex-1 py-2 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 bg-slate-800 text-slate-500 cursor-not-allowed transition-all">
+          <i data-lucide="wrench" class="w-3.5 h-3.5"></i>
+          <span id="btn-action-label">فك القطعة</span>
+        </button>
+        <button id="btn-focus-part" disabled class="p-2 rounded-xl bg-slate-800/80 text-slate-500 cursor-not-allowed hover:text-white transition" title="تركيز الكاميرا">
+          <i data-lucide="crosshair" class="w-4 h-4"></i>
+        </button>
+      </div>
+    </div>
+
+    <!-- Parts Tree / List -->
+    <div class="glass rounded-2xl p-3 flex-1 min-h-0 flex flex-col pointer-events-auto shadow-2xl">
+      <div class="flex items-center justify-between mb-2 px-1">
+        <h3 class="text-xs font-bold text-slate-300 flex items-center gap-1.5">
+          <i data-lucide="list-tree" class="w-3.5 h-3.5 text-sky-400"></i>
+          مكونات المحرك (12 قطعة)
+        </h3>
+        <button id="btn-next-step" class="text-[11px] text-sky-400 hover:text-sky-300 font-semibold flex items-center gap-1">
+          <span>فك التالي</span>
+          <i data-lucide="arrow-left" class="w-3 h-3"></i>
+        </button>
+      </div>
+      <div id="parts-list" class="flex-1 overflow-y-auto scrollbar-thin space-y-1.5 pr-0.5">
+        <!-- Populated by JS -->
+      </div>
+    </div>
+  </aside>
+
+  <!-- Left Quick Camera & View Presets (Desktop) -->
+  <div class="hidden sm:flex fixed left-3 top-1/2 -translate-y-1/2 z-20 flex-col gap-1.5 glass rounded-2xl p-1.5 shadow-xl">
+    <button data-cam="iso" class="cam-btn p-2 rounded-xl text-slate-300 hover:bg-slate-800 hover:text-sky-400 transition" title="منظور أيزومتري">
+      <i data-lucide="box" class="w-4 h-4"></i>
+    </button>
+    <button data-cam="front" class="cam-btn p-2 rounded-xl text-slate-300 hover:bg-slate-800 hover:text-sky-400 transition" title="منظور أمامي">
+      <i data-lucide="circle-dot" class="w-4 h-4"></i>
+    </button>
+    <button data-cam="side" class="cam-btn p-2 rounded-xl text-slate-300 hover:bg-slate-800 hover:text-sky-400 transition" title="منظور جانبي">
+      <i data-lucide="rectangle-horizontal" class="w-4 h-4"></i>
+    </button>
+    <button data-cam="top" class="cam-btn p-2 rounded-xl text-slate-300 hover:bg-slate-800 hover:text-sky-400 transition" title="منظور علوي">
+      <i data-lucide="arrow-down-to-dot" class="w-4 h-4"></i>
+    </button>
+    <div class="h-px bg-slate-700/60 my-0.5"></div>
+    <button id="btn-xray" class="p-2 rounded-xl text-slate-300 hover:bg-slate-800 hover:text-sky-400 transition" title="وضع الشفافية (X-Ray)">
+      <i data-lucide="scan-eye" class="w-4 h-4"></i>
+    </button>
+  </div>
+
+  <!-- Bottom Control Bar -->
+  <footer class="fixed bottom-3 left-3 right-3 z-20 flex justify-center pointer-events-none">
+    <div class="glass rounded-2xl px-3 sm:px-4 py-2.5 flex flex-wrap items-center justify-center gap-3 sm:gap-5 pointer-events-auto shadow-2xl max-w-4xl w-full sm:w-auto">
+      
+      <!-- Explode View Slider -->
+      <div class="flex items-center gap-2.5 min-w-[160px] sm:min-w-[200px] flex-1 sm:flex-initial">
+        <i data-lucide="expand" class="w-4 h-4 text-sky-400 shrink-0"></i>
+        <div class="flex-1">
+          <div class="flex justify-between text-[10px] text-slate-400 mb-0.5">
+            <span>التفكيك المتباعد</span>
+            <span id="explode-val" class="text-sky-400 font-mono">0%</span>
+          </div>
+          <input id="slider-explode" type="range" min="0" max="100" value="0" class="w-full" />
+        </div>
+      </div>
+
+      <div class="hidden sm:block w-px h-7 bg-slate-700/70"></div>
+
+      <!-- Engine Run & RPM -->
+      <div class="flex items-center gap-2.5">
+        <button id="btn-engine-run" class="px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 hover:bg-emerald-500/30 transition">
+          <i data-lucide="play" class="w-3.5 h-3.5"></i>
+          <span id="engine-run-label">تشغيل المحرك</span>
+        </button>
+        <div id="rpm-control" class="hidden sm:flex items-center gap-2 w-28">
+          <input id="slider-rpm" type="range" min="600" max="6000" step="100" value="1200" class="w-full" />
+          <span id="rpm-val" class="text-[10px] font-mono text-emerald-400 w-12 text-left">1200</span>
+        </div>
+      </div>
+
+      <div class="hidden sm:block w-px h-7 bg-slate-700/70"></div>
+
+      <!-- Disassemble All / Reassemble All -->
+      <div class="flex items-center gap-1.5">
+        <button id="btn-disassemble-all" class="px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-amber-500/15 text-amber-300 border border-amber-500/30 hover:bg-amber-500/25 transition flex items-center gap-1" title="فك جميع القطع">
+          <i data-lucide="layers-2" class="w-3.5 h-3.5"></i>
+          <span class="hidden sm:inline">فك الكل</span>
+        </button>
+        <button id="btn-reassemble-all" class="px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-sky-500/15 text-sky-300 border border-sky-500/30 hover:bg-sky-500/25 transition flex items-center gap-1" title="إعادة تجميع المحرك">
+          <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
+          <span>تجميع الكل</span>
+        </button>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+  (function() {
+    if (window.lucide) lucide.createIcons();
+
+    // --- Audio Synthesizer (Web Audio API) ---
+    let audioCtx = null;
+    let soundEnabled = true;
+    let engineOsc = null;
+    let engineGain = null;
+
+    function initAudio() {
+      if (!audioCtx) {
+        const AudioContext = window.AudioContext || window.webkitAudioContext;
+        if (AudioContext) audioCtx = new AudioContext();
+      }
+      if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+    }
+
+    function playClickSound(type) {
+      if (!soundEnabled) return;
+      initAudio();
+      if (!audioCtx) return;
+      const now = audioCtx.currentTime;
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      if (type === 'remove') {
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(320, now);
+        osc.frequency.exponentialRampToValueAtTime(110, now + 0.14);
+        gain.gain.setValueAtTime(0.18, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+      } else if (type === 'assemble') {
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(180, now);
+        osc.frequency.exponentialRampToValueAtTime(420, now + 0.12);
+        gain.gain.setValueAtTime(0.15, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
+      } else {
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(150, now);
+        osc.frequency.setValueAtTime(120, now + 0.06);
+        gain.gain.setValueAtTime(0.08, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+      }
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start(now);
+      osc.stop(now + 0.16);
+    }
+
+    function updateEngineSound(running, rpm) {
+      if (!soundEnabled || !running) {
+        if (engineGain && audioCtx) engineGain.gain.setTargetAtTime(0, audioCtx.currentTime, 0.08);
+        return;
+      }
+      initAudio();
+      if (!audioCtx) return;
+      if (!engineOsc) {
+        engineOsc = audioCtx.createOscillator();
+        const filter = audioCtx.createBiquadFilter();
+        filter.type = 'lowpass';
+        filter.frequency.value = 260;
+        engineGain = audioCtx.createGain();
+        engineGain.gain.value = 0;
+        engineOsc.type = 'sawtooth';
+        engineOsc.connect(filter);
+        filter.connect(engineGain);
+        engineGain.connect(audioCtx.destination);
+        engineOsc.start();
+      }
+      const freq = 22 + (rpm / 6000) * 95;
+      engineOsc.frequency.setTargetAtTime(freq, audioCtx.currentTime, 0.05);
+      engineGain.gain.setTargetAtTime(0.06, audioCtx.currentTime, 0.08);
+    }
+
+    // --- State ---
+    const state = {
+      mode: 'guided',
+      quickClick: false,
+      xray: false,
+      explode: 0,
+      engineRunning: false,
+      rpm: 1200,
+      selectedId: null,
+      hoveredId: null,
+      crankAngle: 0,
+      parts: {}
+    };
+
+    const PARTS_META = [
+      {
+        id: 'engine_cover',
+        order: 1,
+        name: 'غطاء المحرك العلوي',
+        en: 'Engine Acoustic Cover',
+        material: 'ألياف كربون + بوليمر مقوى',
+        desc: 'غطاء ديناميكي مشطوف الحواف يحمي المكونات العلوية من الغبار والرطوبة ويقلل الضوضاء.',
+        explodeVec: [0, 3.6, 0],
+        removeVec: [0, 5.5, 0],
+        requires: []
+      },
+      {
+        id: 'ignition_coils',
+        order: 2,
+        name: 'ملفات الإشعال وشمعات الاحتراق',
+        en: 'Ignition Coils & Spark Plugs',
+        material: 'سيراميك + نحاس + إيبوكسي',
+        desc: 'تولّد شرارة كهربائية عالية الجهد داخل كل أسطوانة لإشعال خليط الهواء والوقود.',
+        explodeVec: [0, 2.8, 0],
+        removeVec: [0, 4.8, 0],
+        requires: ['engine_cover']
+      },
+      {
+        id: 'intake_manifold',
+        order: 3,
+        name: 'مجمع السحب وبوابة الهواء',
+        en: 'Intake Manifold & Fuel Rail',
+        material: 'ألومنيوم مصبوب + حقن إلكتروني',
+        desc: 'يوزع الهواء النقي عبر أنابيب منحنية بالتساوي على الأسطوانات الأربع مع مسطرة حقن الوقود.',
+        explodeVec: [0, 0.5, 3.3],
+        removeVec: [0, 0.6, 5.4],
+        requires: ['engine_cover']
+      },
+      {
+        id: 'exhaust_manifold',
+        order: 4,
+        name: 'مجمع العادم (الهيدر)',
+        en: 'Heat-Tinted Exhaust Header',
+        material: 'فولاذ مقاوم للصدأ (تيتانيوم حراري)',
+        desc: 'أنابيب انسيابية معالجة حرارياً تجمع غازات الاحتراق الساخنة نحو نظام العادم.',
+        explodeVec: [0, 0.4, -3.3],
+        removeVec: [0, 0.5, -5.4],
+        requires: []
+      },
+      {
+        id: 'valve_cover',
+        order: 5,
+        name: 'غطاء الصمامات',
+        en: 'Sculpted DOHC Valve Cover',
+        material: 'سبائك الألومنيوم المطلية',
+        desc: 'يغلق الجزء العلوي من رأس الأسطوانات ويحفظ زيت التزييت حول أعمدة الكامات.',
+        explodeVec: [0, 2.2, 0],
+        removeVec: [0, 4.4, 0],
+        requires: ['engine_cover', 'ignition_coils']
+      },
+      {
+        id: 'timing_belt',
+        order: 6,
+        name: 'سير التوقيت والبكرات',
+        en: 'Timing & Serpentine Belt Drive',
+        material: 'مطاط مقوى بالكفلار + فولاذ مسنن',
+        desc: 'يربط عمود المرفق بأعمدة الكامات والمولد ومضخة المياه لضمان التزامن الميكانيكي.',
+        explodeVec: [3.2, 0, 0],
+        removeVec: [5.0, 0, 0],
+        requires: ['valve_cover']
+      },
+      {
+        id: 'camshafts',
+        order: 7,
+        name: 'أعمدة الكامات المزدوجة',
+        en: 'Dual Camshafts (DOHC)',
+        material: 'فولاذ مقسى مصقول',
+        desc: 'تتحكم في توقيت ورفع صمامات السحب والعادم بدقة عالية مع كل دورة محرك.',
+        explodeVec: [0, 1.6, 0],
+        removeVec: [0, 3.8, 0],
+        requires: ['valve_cover', 'timing_belt']
+      },
+      {
+        id: 'cylinder_head',
+        order: 8,
+        name: 'رأس الأسطوانات والصمامات',
+        en: 'CNC Cylinder Head & 16 Valves',
+        material: 'ألومنيوم مصبوب CNC',
+        desc: 'يحتوي على غرف الاحتراق، 16 صماماً مع نوابضها، وممرات التبريد ومنظم الحرارة.',
+        explodeVec: [0, 1.0, 0],
+        removeVec: [0, 3.4, 0],
+        requires: ['camshafts', 'intake_manifold', 'exhaust_manifold']
+      },
+      {
+        id: 'oil_pan',
+        order: 9,
+        name: 'حوض الزيت (الكارتير)',
+        en: 'Finned Cast Oil Pan',
+        material: 'ألومنيوم مزعنَف للتبريد',
+        desc: 'خزان سفلي مزعنَف يجمع ويبرد زيت المحرك ليُضخ مجدداً عبر طرمبة الزيت.',
+        explodeVec: [0, -2.5, 0],
+        removeVec: [0, -4.5, 0],
+        requires: []
+      },
+      {
+        id: 'pistons',
+        order: 10,
+        name: 'المكابس وأذرع التوصيل',
+        en: 'Forged Pistons & I-Beam Rods',
+        material: 'سبائك ألومنيوم + فولاذ مطروق',
+        desc: 'تنقل ضغط انفجار الوقود إلى عمود المرفق عبر حركة ترددية سريعة داخل الأسطوانات.',
+        explodeVec: [0, 0.4, 0],
+        removeVec: [0, 3.2, 0],
+        requires: ['cylinder_head', 'oil_pan']
+      },
+      {
+        id: 'crankshaft',
+        order: 11,
+        name: 'عمود المرفق والحدافة',
+        en: 'Forged Crankshaft & Flywheel',
+        material: 'فولاذ مطروق متوازن',
+        desc: 'يحول الحركة الترددية للمكابس إلى حركة دورانية متزنة تُنقل إلى ناقل الحركة.',
+        explodeVec: [0, -1.3, 0],
+        removeVec: [0, -3.5, 0],
+        requires: ['pistons', 'timing_belt', 'oil_pan']
+      },
+      {
+        id: 'engine_block',
+        order: 12,
+        name: 'كتلة المحرك (البلوك)',
+        en: 'Cylinder Block & Auxiliaries',
+        material: 'حديد زهر مقوى بالضلوع',
+        desc: 'الهيكل الأساسي للمحرك الذي يضم الأسطوانات المجوفة، فلتر الزيت، والمولد ومقياس الزيت.',
+        explodeVec: [0, 0, 0],
+        removeVec: [0, 0, 0],
+        requires: ['cylinder_head', 'crankshaft']
+      }
+    ];
+
+    // --- Three.js Scene Setup ---
+    const container = document.getElementById('canvas-container');
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x090d14);
+    scene.fog = new THREE.FogExp2(0x090d14, 0.026);
+
+    const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 100);
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.25;
+    container.appendChild(renderer.domElement);
+
+    // --- Rich Multi-Strip Studio HDRI Environment ---
+    function createStudioEnvMap() {
+      const envScene = new THREE.Scene();
+      envScene.background = new THREE.Color(0x0b1120);
+
+      const addPanel = (w, h, color, pos, look = [0, 0, 0]) => {
+        const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide }));
+        m.position.set(...pos);
+        m.lookAt(...look);
+        envScene.add(m);
+      };
+      // Overhead softbox + crisp specular light strips
+      addPanel(20, 12, 0xffffff, [0, 11, 0]);
+      addPanel(14, 2.5, 0xe0f2fe, [0, 8, 8]);
+      addPanel(14, 2.5, 0xfef3c7, [0, 8, -8]);
+      addPanel(10, 8, 0x7dd3fc, [11, 3, 4]);
+      addPanel(10, 8, 0xfdba74, [-11, 3, -4]);
+      addPanel(18, 18, 0x1e293b, [0, -10, 0]);
+
+      const pmrem = new THREE.PMREMGenerator(renderer);
+      const envRT = pmrem.fromScene(envScene, 0.035);
+      pmrem.dispose();
+      return envRT.texture;
+    }
+    scene.environment = createStudioEnvMap();
+
+    // Lighting
+    const hemiLight = new THREE.HemisphereLight(0xe0f2fe, 0x1e293b, 0.65);
+    scene.add(hemiLight);
+
+    const keyLight = new THREE.DirectionalLight(0xffffff, 1.55);
+    keyLight.position.set(6, 12, 7);
+    keyLight.castShadow = true;
+    keyLight.shadow.mapSize.width = 2048;
+    keyLight.shadow.mapSize.height = 2048;
+    keyLight.shadow.bias = -0.0005;
+    scene.add(keyLight);
+
+    const fillLight = new THREE.DirectionalLight(0x38bdf8, 0.6);
+    fillLight.position.set(-8, 4, -5);
+    scene.add(fillLight);
+
+    const rimLight = new THREE.DirectionalLight(0xf59e0b, 0.55);
+    rimLight.position.set(2, -3, -9);
+    scene.add(rimLight);
+
+    // Studio Grid Floor + Soft Contact Shadow Disc
+    const grid = new THREE.GridHelper(28, 28, 0x1e293b, 0x111827);
+    grid.position.y = -2.85;
+    scene.add(grid);
+
+    const floor = new THREE.Mesh(
+      new THREE.CircleGeometry(14, 48),
+      new THREE.MeshStandardMaterial({ color: 0x070a0f, roughness: 0.85, metalness: 0.15 })
+    );
+    floor.rotation.x = -Math.PI / 2;
+    floor.position.y = -2.86;
+    floor.receiveShadow = true;
+    scene.add(floor);
+
+    // Contact shadow canvas texture
+    function makeShadowDisc() {
+      const c = document.createElement('canvas');
+      c.width = 128; c.height = 128;
+      const ctx = c.getContext('2d');
+      const g = ctx.createRadialGradient(64, 64, 10, 64, 64, 64);
+      g.addColorStop(0, 'rgba(0,0,0,0.85)');
+      g.addColorStop(0.6, 'rgba(0,0,0,0.35)');
+      g.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, 128, 128);
+      return new THREE.CanvasTexture(c);
+    }
+    const contactShadow = new THREE.Mesh(
+      new THREE.PlaneGeometry(7.2, 4.4),
+      new THREE.MeshBasicMaterial({ map: makeShadowDisc(), transparent: true, depthWrite: false })
+    );
+    contactShadow.rotation.x = -Math.PI / 2;
+    contactShadow.position.y = -2.84;
+    scene.add(contactShadow);
+
+    // --- Procedural Textures ---
+    function makeCarbonTexture() {
+      const c = document.createElement('canvas');
+      c.width = 64; c.height = 64;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(0, 0, 64, 64);
+      ctx.fillStyle = '#1e293b';
+      for (let y = 0; y < 64; y += 8) {
+        for (let x = 0; x < 64; x += 8) {
+          if (((x + y) / 8) % 2 === 0) ctx.fillRect(x, y, 6, 4);
+          else ctx.fillRect(x + 2, y + 2, 4, 6);
+        }
+      }
+      const tex = new THREE.CanvasTexture(c);
+      tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(10, 5);
+      return tex;
+    }
+
+    function makeCastTexture() {
+      const c = document.createElement('canvas');
+      c.width = 128; c.height = 128;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#808080';
+      ctx.fillRect(0, 0, 128, 128);
+      for (let i = 0; i < 2200; i++) {
+        const v = 85 + Math.floor(Math.random() * 85);
+        ctx.fillStyle = `rgb(${v},${v},${v})`;
+        ctx.fillRect(Math.random() * 128, Math.random() * 128, 2, 2);
+      }
+      const tex = new THREE.CanvasTexture(c);
+      tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(4, 4);
+      return tex;
+    }
+
+    const carbonTex = makeCarbonTexture();
+    const castBumpTex = makeCastTexture();
+
+    // --- High-Craft PBR Materials ---
+    const mats = {
+      castIron: new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.58, metalness: 0.72, bumpMap: castBumpTex, bumpScale: 0.018 }),
+      aluminum: new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.24, metalness: 0.90, bumpMap: castBumpTex, bumpScale: 0.004 }),
+      machinedAlum: new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.14, metalness: 0.95 }),
+      chrome: new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.06, metalness: 0.99 }),
+      darkSteel: new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.30, metalness: 0.88 }),
+      boreInterior: new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.22, metalness: 0.92, side: THREE.DoubleSide }),
+      valveRed: new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.26, metalness: 0.52 }),
+      carbon: new THREE.MeshStandardMaterial({ map: carbonTex, roughness: 0.34, metalness: 0.3 }),
+      plasticBlack: new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.6, metalness: 0.15 }),
+      rubber: new THREE.MeshStandardMaterial({ color: 0x090d14, roughness: 0.88, metalness: 0.05 }),
+      brass: new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.22, metalness: 0.9 }),
+      copper: new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.26, metalness: 0.88 }),
+      ceramic: new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.16, metalness: 0.05 }),
+      exhaust: new THREE.MeshStandardMaterial({ color: 0xb4a088, roughness: 0.26, metalness: 0.88 }),
+      blueAnodized: new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.20, metalness: 0.88 }),
+      yellowCap: new THREE.MeshStandardMaterial({ color: 0xeab308, roughness: 0.4, metalness: 0.1 })
+    };
+
+    const engineRoot = new THREE.Group();
+    scene.add(engineRoot);
+
+    const animRefs = {
+      crankGroup: null,
+      pistons: [],
+      conRods: [],
+      intakeCam: null,
+      exhaustCam: null,
+      pulleys: [],
+      combustionFlashes: []
+    };
+
+    const cylX = [-1.5, -0.5, 0.5, 1.5];
+    const crankAnglesOffset = [0, Math.PI, Math.PI, 0];
+
+    function registerPart(meta, group) {
+      group.userData.partId = meta.id;
+      group.traverse(child => {
+        if (child.isMesh) {
+          child.userData.partId = meta.id;
+          child.castShadow = true;
+          child.receiveShadow = true;
+          child.material = child.material.clone();
+          child.userData.origEmissive = child.material.emissive ? child.material.emissive.getHex() : 0;
+          child.userData.origOpacity = child.material.opacity;
+          child.userData.origTransparent = child.material.transparent;
+        }
+      });
+      engineRoot.add(group);
+      state.parts[meta.id] = {
+        meta,
+        group,
+        removed: false,
+        animFactor: 0,
+        targetFactor: 0
+      };
+    }
+
+    function makeBolt(x, y, z, scale = 1) {
+      const b = new THREE.Mesh(new THREE.CylinderGeometry(0.045 * scale, 0.045 * scale, 0.07 * scale, 6), mats.chrome);
+      b.position.set(x, y, z);
+      return b;
+    }
+
+    // Helper: create rounded rectangle shape for sculpted housings
+    function roundedRectShape(w, h, r) {
+      const s = new THREE.Shape();
+      const x = -w / 2, y = -h / 2;
+      s.moveTo(x + r, y);
+      s.lineTo(x + w - r, y);
+      s.quadraticCurveTo(x + w, y, x + w, y + r);
+      s.lineTo(x + w, y + h - r);
+      s.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+      s.lineTo(x + r, y + h);
+      s.quadraticCurveTo(x, y + h, x, y + h - r);
+      s.lineTo(x, y + r);
+      s.quadraticCurveTo(x, y, x + r, y);
+      return s;
+    }
+
+    // --- Build Ultra-Detailed 3D Engine ---
+    function buildEngine() {
+      // 1. ENGINE BLOCK (Hollow-bore deck + webbing + freeze plugs + bellhousing + oil filter + alternator + dipstick + water pump)
+      const blockGroup = new THREE.Group();
+
+      const blockShape = roundedRectShape(4.5, 1.76, 0.14);
+      cylX.forEach(cx => {
+        const hole = new THREE.Path();
+        hole.absarc(cx, 0, 0.40, 0, Math.PI * 2, true);
+        blockShape.holes.push(hole);
+      });
+
+      const blockGeo = new THREE.ExtrudeGeometry(blockShape, {
+        depth: 1.48,
+        bevelEnabled: true,
+        bevelThickness: 0.04,
+        bevelSize: 0.035,
+        bevelSegments: 3
+      });
+      blockGeo.rotateX(Math.PI / 2);
+      const blockMesh = new THREE.Mesh(blockGeo, mats.castIron);
+      blockMesh.position.y = 0.42;
+      blockGroup.add(blockMesh);
+
+      const deckGeo = new THREE.ExtrudeGeometry(blockShape, { depth: 0.06, bevelEnabled: false });
+      deckGeo.rotateX(Math.PI / 2);
+      const deckMesh = new THREE.Mesh(deckGeo, mats.machinedAlum);
+      deckMesh.position.y = 0.46;
+      blockGroup.add(deckMesh);
+
+      // Honed steel cylinder liners & combustion flash lights
+      cylX.forEach(cx => {
+        const liner = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.398, 0.398, 1.45, 28, 1, true),
+          mats.boreInterior
+        );
+        liner.position.set(cx, -0.28, 0);
+        blockGroup.add(liner);
+
+        const lip = new THREE.Mesh(new THREE.TorusGeometry(0.41, 0.02, 8, 28), mats.chrome);
+        lip.rotation.x = Math.PI / 2;
+        lip.position.set(cx, 0.45, 0);
+        blockGroup.add(lip);
+
+        // Combustion glow disc inside cylinder
+        const flashMat = new THREE.MeshBasicMaterial({ color: 0xf97316, transparent: true, opacity: 0, side: THREE.DoubleSide });
+        const flash = new THREE.Mesh(new THREE.CircleGeometry(0.36, 20), flashMat);
+        flash.rotation.x = -Math.PI / 2;
+        flash.position.set(cx, 0.38, 0);
+        blockGroup.add(flash);
+        animRefs.combustionFlashes.push(flash);
+      });
+
+      // Structural side ribs & brass freeze plugs
+      for (let i = 0; i < 4; i++) {
+        const rx = -1.5 + i * 1.0;
+        [-0.91, 0.91].forEach(rz => {
+          const rib = new THREE.Mesh(new THREE.BoxGeometry(0.09, 1.15, 0.09), mats.castIron);
+          rib.position.set(rx, -0.32, rz);
+          blockGroup.add(rib);
+
+          if (i < 3) {
+            const plug = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.05, 18), mats.brass);
+            plug.rotation.x = Math.PI / 2;
+            plug.position.set(rx + 0.5, -0.1, rz * 0.99);
+            blockGroup.add(plug);
+          }
+        });
+      }
+
+      // Rear bellhousing flange
+      const bell = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 1.05, 0.22, 32), mats.castIron);
+      bell.rotation.z = Math.PI / 2;
+      bell.position.set(-2.32, -0.78, 0);
+      blockGroup.add(bell);
+
+      // Ribbed Oil Filter + Housing
+      const filterHousing = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.25, 0.2, 18), mats.aluminum);
+      filterHousing.rotation.x = Math.PI / 2;
+      filterHousing.position.set(-1.1, -0.48, 0.98);
+      blockGroup.add(filterHousing);
+
+      const oilFilter = new THREE.Mesh(new THREE.CylinderGeometry(0.23, 0.23, 0.52, 24), mats.blueAnodized);
+      oilFilter.rotation.x = Math.PI / 2;
+      oilFilter.position.set(-1.1, -0.48, 1.28);
+      blockGroup.add(oilFilter);
+
+      // Oil Dipstick Tube & Yellow Pull Handle
+      const dipCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(0.4, -1.0, 0.85),
+        new THREE.Vector3(0.5, -0.2, 1.02),
+        new THREE.Vector3(0.55, 0.65, 1.08)
+      ]);
+      const dipTube = new THREE.Mesh(new THREE.TubeGeometry(dipCurve, 16, 0.025, 8, false), mats.chrome);
+      blockGroup.add(dipTube);
+      const dipRing = new THREE.Mesh(new THREE.TorusGeometry(0.08, 0.022, 8, 16), mats.yellowCap);
+      dipRing.position.set(0.55, 0.72, 1.08);
+      blockGroup.add(dipRing);
+
+      // Detailed Alternator
+      const altGroup = new THREE.Group();
+      altGroup.position.set(1.55, -0.25, 1.25);
+      const altBody = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.52, 24), mats.aluminum);
+      altBody.rotation.z = Math.PI / 2;
+      altGroup.add(altBody);
+      const altPulley = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.12, 20), mats.darkSteel);
+      altPulley.rotation.z = Math.PI / 2;
+      altPulley.position.x = 0.34;
+      altGroup.add(altPulley);
+      animRefs.pulleys.push(altPulley);
+      const altCopper = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.26, 0.14, 20), mats.copper);
+      altCopper.rotation.z = Math.PI / 2;
+      altGroup.add(altCopper);
+      blockGroup.add(altGroup);
+
+      // Starter Motor
+      const starter = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.92, 20), mats.darkSteel);
+      starter.rotation.z = Math.PI / 2;
+      starter.position.set(-1.45, -0.72, -1.05);
+      blockGroup.add(starter);
+      const solenoid = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.55, 16), mats.chrome);
+      solenoid.rotation.z = Math.PI / 2;
+      solenoid.position.set(-1.45, -0.46, -1.08);
+      blockGroup.add(solenoid);
+
+      registerPart(PARTS_META.find(p => p.id === 'engine_block'), blockGroup);
+
+      // 2. OIL PAN (Contoured Beveled Sump + Fins + Bolts + Brass Drain Plug)
+      const oilPanGroup = new THREE.Group();
+      const panFlangeGeo = new THREE.ExtrudeGeometry(roundedRectShape(4.45, 1.82, 0.14), { depth: 0.08, bevelEnabled: true, bevelSize: 0.015, bevelThickness: 0.015 });
+      panFlangeGeo.rotateX(Math.PI / 2);
+      const panFlange = new THREE.Mesh(panFlangeGeo, mats.aluminum);
+      panFlange.position.y = -1.12;
+      oilPanGroup.add(panFlange);
+
+      const panUpperGeo = new THREE.ExtrudeGeometry(roundedRectShape(4.25, 1.62, 0.12), { depth: 0.30, bevelEnabled: true, bevelSize: 0.02, bevelThickness: 0.02 });
+      panUpperGeo.rotateX(Math.PI / 2);
+      const panUpper = new THREE.Mesh(panUpperGeo, mats.castIron);
+      panUpper.position.y = -1.20;
+      oilPanGroup.add(panUpper);
+
+      const panSumpGeo = new THREE.ExtrudeGeometry(roundedRectShape(2.5, 1.46, 0.14), { depth: 0.42, bevelEnabled: true, bevelSize: 0.03, bevelThickness: 0.03 });
+      panSumpGeo.rotateX(Math.PI / 2);
+      const panSump = new THREE.Mesh(panSumpGeo, mats.aluminum);
+      panSump.position.set(-0.45, -1.48, 0);
+      oilPanGroup.add(panSump);
+
+      for (let f = -0.55; f <= 0.55; f += 0.14) {
+        const fin = new THREE.Mesh(new THREE.BoxGeometry(2.25, 0.06, 0.035), mats.machinedAlum);
+        fin.position.set(-0.45, -1.94, f);
+        oilPanGroup.add(fin);
+      }
+      for (let bx = -2.0; bx <= 2.0; bx += 0.5) {
+        oilPanGroup.add(makeBolt(bx, -1.22, 0.84, 0.9));
+        oilPanGroup.add(makeBolt(bx, -1.22, -0.84, 0.9));
+      }
+      const drainPlug = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.12, 6), mats.brass);
+      drainPlug.position.set(-0.45, -1.95, 0.55);
+      oilPanGroup.add(drainPlug);
+      registerPart(PARTS_META.find(p => p.id === 'oil_pan'), oilPanGroup);
+
+      // 3. CRANKSHAFT & FLYWHEEL
+      const crankPartGroup = new THREE.Group();
+      const crankRotating = new THREE.Group();
+      crankRotating.position.set(0, -1.02, 0);
+
+      const mainShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 4.95, 24), mats.darkSteel);
+      mainShaft.rotation.z = Math.PI / 2;
+      crankRotating.add(mainShaft);
+
+      const cwShape = new THREE.Shape();
+      cwShape.absarc(0, 0, 0.16, 0, Math.PI, false);
+      cwShape.lineTo(-0.34, -0.36);
+      cwShape.absarc(0, -0.36, 0.34, Math.PI, Math.PI * 2, false);
+      cwShape.closePath();
+      const cwGeo = new THREE.ExtrudeGeometry(cwShape, { depth: 0.09, bevelEnabled: true, bevelSize: 0.015, bevelThickness: 0.015 });
+      cwGeo.rotateY(Math.PI / 2);
+
+      cylX.forEach((x, idx) => {
+        const dir = idx === 0 || idx === 3 ? 1 : -1;
+        [-0.27, 0.18].forEach(dx => {
+          const cw = new THREE.Mesh(cwGeo, mats.castIron);
+          cw.position.set(x + dx, 0, 0);
+          if (dir === -1) cw.rotation.x = Math.PI;
+          crankRotating.add(cw);
+        });
+        const pin = new THREE.Mesh(new THREE.CylinderGeometry(0.105, 0.105, 0.38, 18), mats.chrome);
+        pin.rotation.z = Math.PI / 2;
+        pin.position.set(x, 0.25 * dir, 0);
+        crankRotating.add(pin);
+      });
+
+      const flywheel = new THREE.Mesh(new THREE.CylinderGeometry(0.82, 0.82, 0.16, 36), mats.darkSteel);
+      flywheel.rotation.z = Math.PI / 2;
+      flywheel.position.set(-2.48, 0, 0);
+      crankRotating.add(flywheel);
+
+      const frictionDisc = new THREE.Mesh(new THREE.CylinderGeometry(0.68, 0.68, 0.18, 32), mats.machinedAlum);
+      frictionDisc.rotation.z = Math.PI / 2;
+      frictionDisc.position.set(-2.49, 0, 0);
+      crankRotating.add(frictionDisc);
+
+      for (let a = 0; a < 24; a++) {
+        const ang = (a / 24) * Math.PI * 2;
+        const tooth = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.06, 0.06), mats.chrome);
+        tooth.position.set(-2.48, Math.cos(ang) * 0.84, Math.sin(ang) * 0.84);
+        tooth.rotation.x = -ang;
+        crankRotating.add(tooth);
+      }
+
+      crankPartGroup.add(crankRotating);
+      animRefs.crankGroup = crankRotating;
+      registerPart(PARTS_META.find(p => p.id === 'crankshaft'), crankPartGroup);
+
+      // 4. PISTONS & I-BEAM CONNECTING RODS
+      const pistonsGroup = new THREE.Group();
+      cylX.forEach((x) => {
+        const pGroup = new THREE.Group();
+        pGroup.position.set(x, 0, 0);
+
+        const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.365, 0.365, 0.40, 28), mats.machinedAlum);
+        pGroup.add(crown);
+
+        const dish = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.2, 0.05, 24), mats.darkSteel);
+        dish.position.y = 0.185;
+        pGroup.add(dish);
+
+        [0.13, 0.06, -0.01].forEach((ry, rIdx) => {
+          const ring = new THREE.Mesh(
+            new THREE.TorusGeometry(0.37, 0.014, 8, 28),
+            rIdx === 2 ? mats.brass : mats.chrome
+          );
+          ring.rotation.x = Math.PI / 2;
+          ring.position.y = ry;
+          pGroup.add(ring);
+        });
+
+        const pin = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.65, 16), mats.chrome);
+        pin.rotation.z = Math.PI / 2;
+        pin.position.y = -0.08;
+        pGroup.add(pin);
+
+        pistonsGroup.add(pGroup);
+        animRefs.pistons.push(pGroup);
+
+        const rodGroup = new THREE.Group();
+        rodGroup.position.set(x, -0.5, 0);
+        const beam = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.78, 0.14), mats.castIron);
+        rodGroup.add(beam);
+        const bigEnd = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.24, 18), mats.darkSteel);
+        bigEnd.rotation.z = Math.PI / 2;
+        bigEnd.position.y = -0.42;
+        rodGroup.add(bigEnd);
+        rodGroup.add(makeBolt(0, -0.42, 0.16, 0.8));
+        rodGroup.add(makeBolt(0, -0.42, -0.16, 0.8));
+
+        pistonsGroup.add(rodGroup);
+        animRefs.conRods.push(rodGroup);
+      });
+      registerPart(PARTS_META.find(p => p.id === 'pistons'), pistonsGroup);
+
+      // 5. CYLINDER HEAD (Beveled Extruded Body + 16 Valve Springs + Cam Bearing Caps + Thermostat Neck)
+      const headGroup = new THREE.Group();
+      const headGeo = new THREE.ExtrudeGeometry(roundedRectShape(4.45, 1.76, 0.12), {
+        depth: 0.66, bevelEnabled: true, bevelThickness: 0.03, bevelSize: 0.025, bevelSegments: 2
+      });
+      headGeo.rotateX(Math.PI / 2);
+      const headBody = new THREE.Mesh(headGeo, mats.aluminum);
+      headBody.position.y = 1.12;
+      headGroup.add(headBody);
+
+      const gasket = new THREE.Mesh(new THREE.BoxGeometry(4.46, 0.04, 1.77), mats.copper);
+      gasket.position.y = 0.46;
+      headGroup.add(gasket);
+
+      // Thermostat housing & coolant neck on front (+X)
+      const thermoNeck = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.2, 0.4, 16), mats.machinedAlum);
+      thermoNeck.rotation.z = Math.PI / 2;
+      thermoNeck.position.set(2.38, 0.82, -0.35);
+      headGroup.add(thermoNeck);
+
+      // 16 Valve springs & retainers
+      cylX.forEach(cx => {
+        [-0.36, 0.36].forEach(vz => {
+          [-0.16, 0.16].forEach(vx => {
+            const springBase = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.085, 0.18, 14), mats.darkSteel);
+            springBase.position.set(cx + vx, 1.18, vz);
+            headGroup.add(springBase);
+            for (let s = 0; s < 3; s++) {
+              const coil = new THREE.Mesh(new THREE.TorusGeometry(0.08, 0.015, 6, 14), mats.chrome);
+              coil.rotation.x = Math.PI / 2;
+              coil.position.set(cx + vx, 1.13 + s * 0.045, vz);
+              headGroup.add(coil);
+            }
+          });
+        });
+      });
+
+      for (let i = 0; i < 5; i++) {
+        const bx = -2.0 + i * 1.0;
+        headGroup.add(makeBolt(bx, 1.16, -0.74, 1.1));
+        headGroup.add(makeBolt(bx, 1.16, 0.74, 1.1));
+      }
+      registerPart(PARTS_META.find(p => p.id === 'cylinder_head'), headGroup);
+
+      // 6. DUAL CAMSHAFTS
+      const camsGroup = new THREE.Group();
+      [-0.38, 0.38].forEach((cz, cIdx) => {
+        const cam = new THREE.Group();
+        cam.position.set(0, 1.35, cz);
+        const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 4.55, 18), mats.chrome);
+        shaft.rotation.z = Math.PI / 2;
+        cam.add(shaft);
+
+        cylX.forEach((x, idx) => {
+          [-0.16, 0.16].forEach(dx => {
+            const lobe = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.17, 0.09, 16), mats.darkSteel);
+            lobe.rotation.z = Math.PI / 2;
+            lobe.position.set(x + dx, 0.04, 0);
+            lobe.rotation.x = idx * 1.55 + cIdx * 0.8;
+            cam.add(lobe);
+          });
+        });
+
+        const gearOuter = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.13, 28), mats.darkSteel);
+        gearOuter.rotation.z = Math.PI / 2;
+        gearOuter.position.set(2.38, 0, 0);
+        cam.add(gearOuter);
+
+        const gearHub = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.15, 18), mats.blueAnodized);
+        gearHub.rotation.z = Math.PI / 2;
+        gearHub.position.set(2.38, 0, 0);
+        cam.add(gearHub);
+
+        camsGroup.add(cam);
+        if (cIdx === 0) animRefs.exhaustCam = cam;
+        else animRefs.intakeCam = cam;
+      });
+      registerPart(PARTS_META.find(p => p.id === 'camshafts'), camsGroup);
+
+      // 7. TIMING BELT & SERPENTINE ACCESSORY DRIVE
+      const timingGroup = new THREE.Group();
+      const crankPulley = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.36, 0.2, 28), mats.darkSteel);
+      crankPulley.rotation.z = Math.PI / 2;
+      crankPulley.position.set(2.45, -1.02, 0);
+      timingGroup.add(crankPulley);
+      animRefs.pulleys.push(crankPulley);
+
+      const pulleyBolt = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.24, 6), mats.chrome);
+      pulleyBolt.rotation.z = Math.PI / 2;
+      pulleyBolt.position.set(2.45, -1.02, 0);
+      timingGroup.add(pulleyBolt);
+
+      const tensioner = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.16, 20), mats.machinedAlum);
+      tensioner.rotation.z = Math.PI / 2;
+      tensioner.position.set(2.45, 0.12, 0.42);
+      timingGroup.add(tensioner);
+      animRefs.pulleys.push(tensioner);
+
+      const idler = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.16, 20), mats.machinedAlum);
+      idler.rotation.z = Math.PI / 2;
+      idler.position.set(2.45, 0.12, -0.42);
+      timingGroup.add(idler);
+      animRefs.pulleys.push(idler);
+
+      const beltCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(2.45, -1.36, 0),
+        new THREE.Vector3(2.45, -0.95, 0.36),
+        new THREE.Vector3(2.45, 0.12, 0.56),
+        new THREE.Vector3(2.45, 1.35, 0.68),
+        new THREE.Vector3(2.45, 1.66, 0.38),
+        new THREE.Vector3(2.45, 1.66, -0.38),
+        new THREE.Vector3(2.45, 1.35, -0.68),
+        new THREE.Vector3(2.45, 0.12, -0.56),
+        new THREE.Vector3(2.45, -0.95, -0.36)
+      ], true);
+      const beltMesh = new THREE.Mesh(new THREE.TubeGeometry(beltCurve, 72, 0.055, 8, true), mats.rubber);
+      timingGroup.add(beltMesh);
+
+      // Serpentine belt loop to Alternator
+      const serpCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(2.52, -1.32, 0.1),
+        new THREE.Vector3(2.52, -0.95, -0.25),
+        new THREE.Vector3(2.1, -0.35, 1.15),
+        new THREE.Vector3(1.92, -0.1, 1.35),
+        new THREE.Vector3(2.52, -0.9, 0.32)
+      ], true);
+      const serpBelt = new THREE.Mesh(new THREE.TubeGeometry(serpCurve, 48, 0.032, 6, true), mats.rubber);
+      timingGroup.add(serpBelt);
+
+      registerPart(PARTS_META.find(p => p.id === 'timing_belt'), timingGroup);
+
+      // 8. SCULPTED VALVE COVER (Beveled Extruded Banks + Oil Cap + PCV + Bolts)
+      const valveGroup = new THREE.Group();
+      const bankGeo = new THREE.ExtrudeGeometry(roundedRectShape(4.36, 0.56, 0.1), {
+        depth: 0.34, bevelEnabled: true, bevelThickness: 0.03, bevelSize: 0.025, bevelSegments: 3
+      });
+      bankGeo.rotateX(Math.PI / 2);
+
+      const leftBank = new THREE.Mesh(bankGeo, mats.valveRed);
+      leftBank.position.set(0, 1.74, -0.48);
+      valveGroup.add(leftBank);
+
+      const rightBank = new THREE.Mesh(bankGeo, mats.valveRed);
+      rightBank.position.set(0, 1.74, 0.48);
+      valveGroup.add(rightBank);
+
+      const valleyFloor = new THREE.Mesh(new THREE.BoxGeometry(4.32, 0.12, 0.52), mats.darkSteel);
+      valleyFloor.position.set(0, 1.44, 0);
+      valveGroup.add(valleyFloor);
+
+      [-0.48, 0.48].forEach(rz => {
+        const rib = new THREE.Mesh(new THREE.BoxGeometry(4.0, 0.035, 0.08), mats.chrome);
+        rib.position.set(0, 1.78, rz);
+        valveGroup.add(rib);
+      });
+
+      const oilCap = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.17, 0.14, 18), mats.machinedAlum);
+      oilCap.position.set(1.65, 1.84, 0.48);
+      valveGroup.add(oilCap);
+
+      for (let bx = -2.0; bx <= 2.0; bx += 0.8) {
+        valveGroup.add(makeBolt(bx, 1.78, -0.7, 0.85));
+        valveGroup.add(makeBolt(bx, 1.78, 0.7, 0.85));
+      }
+      registerPart(PARTS_META.find(p => p.id === 'valve_cover'), valveGroup);
+
+      // 9. INTAKE MANIFOLD & FUEL RAIL
+      const intakeGroup = new THREE.Group();
+      const plenum = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.30, 3.65, 24), mats.aluminum);
+      plenum.rotation.z = Math.PI / 2;
+      plenum.position.set(0, 0.65, 1.62);
+      intakeGroup.add(plenum);
+
+      cylX.forEach(cx => {
+        const curve = new THREE.CatmullRomCurve3([
+          new THREE.Vector3(cx, 0.80, 0.88),
+          new THREE.Vector3(cx, 0.96, 1.25),
+          new THREE.Vector3(cx, 0.68, 1.58)
+        ]);
+        const runner = new THREE.Mesh(new THREE.TubeGeometry(curve, 20, 0.14, 14, false), mats.aluminum);
+        intakeGroup.add(runner);
+
+        const inj = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.28, 12), mats.blueAnodized);
+        inj.rotation.x = -0.5;
+        inj.position.set(cx, 1.04, 1.05);
+        intakeGroup.add(inj);
+      });
+
+      const fuelRail = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.065, 3.5, 16), mats.valveRed);
+      fuelRail.rotation.z = Math.PI / 2;
+      fuelRail.position.set(0, 1.15, 1.12);
+      intakeGroup.add(fuelRail);
+
+      const throttle = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.28, 0.45, 20), mats.machinedAlum);
+      throttle.rotation.z = Math.PI / 2;
+      throttle.position.set(2.05, 0.65, 1.62);
+      intakeGroup.add(throttle);
+
+      const throttlePlate = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.03, 20), mats.brass);
+      throttlePlate.rotation.z = Math.PI / 2;
+      throttlePlate.rotation.y = 0.2;
+      throttlePlate.position.set(2.26, 0.65, 1.62);
+      intakeGroup.add(throttlePlate);
+
+      registerPart(PARTS_META.find(p => p.id === 'intake_manifold'), intakeGroup);
+
+      // 10. HEAT-TINTED 4-INTO-1 EXHAUST HEADER
+      const exhaustGroup = new THREE.Group();
+      const exhaustFlange = new THREE.Mesh(new THREE.BoxGeometry(4.1, 0.28, 0.08), mats.darkSteel);
+      exhaustFlange.position.set(0, 0.78, -0.92);
+      exhaustGroup.add(exhaustFlange);
+
+      cylX.forEach((cx) => {
+        const curve = new THREE.CatmullRomCurve3([
+          new THREE.Vector3(cx, 0.78, -0.94),
+          new THREE.Vector3(cx, 0.76, -1.38),
+          new THREE.Vector3(cx * 0.45, 0.22, -1.55),
+          new THREE.Vector3(0, -0.25, -1.55)
+        ]);
+        const pipe = new THREE.Mesh(new THREE.TubeGeometry(curve, 24, 0.115, 14, false), mats.exhaust);
+        exhaustGroup.add(pipe);
+      });
+
+      const collector = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.18, 0.55, 20), mats.exhaust);
+      collector.position.set(0, -0.45, -1.55);
+      exhaustGroup.add(collector);
+
+      const o2 = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.22, 12), mats.chrome);
+      o2.rotation.x = Math.PI / 3;
+      o2.position.set(0, -0.35, -1.78);
+      exhaustGroup.add(o2);
+
+      registerPart(PARTS_META.find(p => p.id === 'exhaust_manifold'), exhaustGroup);
+
+      // 11. IGNITION COILS & SPARK PLUGS
+      const coilsGroup = new THREE.Group();
+      cylX.forEach(x => {
+        const plug = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.36, 14), mats.ceramic);
+        plug.position.set(x, 1.56, 0);
+        coilsGroup.add(plug);
+
+        const hex = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.085, 0.09, 6), mats.chrome);
+        hex.position.set(x, 1.44, 0);
+        coilsGroup.add(hex);
+
+        const coil = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.16, 0.32), mats.plasticBlack);
+        coil.position.set(x, 1.78, 0);
+        coilsGroup.add(coil);
+
+        const cap = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.06, 0.22), mats.valveRed);
+        cap.position.set(x, 1.88, 0);
+        coilsGroup.add(cap);
+      });
+      registerPart(PARTS_META.find(p => p.id === 'ignition_coils'), coilsGroup);
+
+      // 12. SCULPTED CARBON FIBER ENGINE COVER
+      const coverGroup = new THREE.Group();
+      const coverGeo = new THREE.ExtrudeGeometry(roundedRectShape(4.15, 1.46, 0.18), {
+        depth: 0.12, bevelEnabled: true, bevelThickness: 0.04, bevelSize: 0.04, bevelSegments: 3
+      });
+      coverGeo.rotateX(Math.PI / 2);
+      const topShell = new THREE.Mesh(coverGeo, mats.carbon);
+      topShell.position.y = 2.08;
+      coverGroup.add(topShell);
+
+      const centerCrest = new THREE.Mesh(new THREE.BoxGeometry(3.75, 0.07, 0.62), mats.darkSteel);
+      centerCrest.position.y = 2.13;
+      coverGroup.add(centerCrest);
+
+      const badge = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.03, 0.32), mats.chrome);
+      badge.position.set(0, 2.18, 0);
+      coverGroup.add(badge);
+
+      [-0.48, 0.48].forEach(z => {
+        const stripe = new THREE.Mesh(new THREE.BoxGeometry(3.85, 0.035, 0.055), mats.valveRed);
+        stripe.position.set(0, 2.13, z);
+        coverGroup.add(stripe);
+      });
+      registerPart(PARTS_META.find(p => p.id === 'engine_cover'), coverGroup);
+    }
+
+    buildEngine();
+
+    // --- Custom Smooth Orbit Camera Controls ---
+    const camCtrl = {
+      theta: 0.72,
+      phi: 1.08,
+      radius: 9.2,
+      targetTheta: 0.72,
+      targetPhi: 1.08,
+      targetRadius: 9.2,
+      targetPos: new THREE.Vector3(0, 0.2, 0),
+      goalTargetPos: new THREE.Vector3(0, 0.2, 0),
+      isDragging: false,
+      isPanning: false,
+      downPos: { x: 0, y: 0 },
+      lastPos: { x: 0, y: 0 },
+      movedDist: 0
+    };
+
+    function updateCamera() {
+      camCtrl.theta += (camCtrl.targetTheta - camCtrl.theta) * 0.12;
+      camCtrl.phi += (camCtrl.targetPhi - camCtrl.phi) * 0.12;
+      camCtrl.radius += (camCtrl.targetRadius - camCtrl.radius) * 0.12;
+      camCtrl.targetPos.lerp(camCtrl.goalTargetPos, 0.12);
+
+      const sinPhi = Math.sin(camCtrl.phi);
+      camera.position.set(
+        camCtrl.targetPos.x + camCtrl.radius * sinPhi * Math.sin(camCtrl.theta),
+        camCtrl.targetPos.y + camCtrl.radius * Math.cos(camCtrl.phi),
+        camCtrl.targetPos.z + camCtrl.radius * sinPhi * Math.cos(camCtrl.theta)
+      );
+      camera.lookAt(camCtrl.targetPos);
+    }
+
+    const raycaster = new THREE.Raycaster();
+    const mouse = new THREE.Vector2();
+
+    function getIntersectedPart(clientX, clientY) {
+      const rect = renderer.domElement.getBoundingClientRect();
+      mouse.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+      mouse.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(mouse, camera);
+
+      const meshes = [];
+      Object.values(state.parts).forEach(p => {
+        if (!p.removed || p.animFactor < 0.95) {
+          p.group.traverse(c => { if (c.isMesh) meshes.push(c); });
+        }
+      });
+      const hits = raycaster.intersectObjects(meshes, false);
+      if (hits.length > 0) return hits[0].object.userData.partId || null;
+      return null;
+    }
+
+    const dom = renderer.domElement;
+    let pinchDist = 0;
+
+    dom.addEventListener('pointerdown', e => {
+      camCtrl.isDragging = true;
+      camCtrl.isPanning = (e.button === 2 || e.shiftKey);
+      camCtrl.downPos = { x: e.clientX, y: e.clientY };
+      camCtrl.lastPos = { x: e.clientX, y: e.clientY };
+      camCtrl.movedDist = 0;
+    });
+
+    window.addEventListener('pointermove', e => {
+      if (camCtrl.isDragging) {
+        const dx = e.clientX - camCtrl.lastPos.x;
+        const dy = e.clientY - camCtrl.lastPos.y;
+        camCtrl.movedDist += Math.hypot(dx, dy);
+        camCtrl.lastPos = { x: e.clientX, y: e.clientY };
+
+        if (camCtrl.isPanning) {
+          camCtrl.goalTargetPos.x -= dx * 0.01;
+          camCtrl.goalTargetPos.y += dy * 0.01;
+        } else {
+          camCtrl.targetTheta -= dx * 0.008;
+          camCtrl.targetPhi = Math.max(0.2, Math.min(Math.PI - 0.25, camCtrl.targetPhi - dy * 0.008));
+        }
+      } else {
+        const hitId = getIntersectedPart(e.clientX, e.clientY);
+        if (hitId !== state.hoveredId) {
+          state.hoveredId = hitId;
+          dom.style.cursor = hitId ? 'pointer' : 'grab';
+          refreshHighlights();
+        }
+      }
+    });
+
+    window.addEventListener('pointerup', e => {
+      if (!camCtrl.isDragging) return;
+      camCtrl.isDragging = false;
+      if (camCtrl.movedDist < 6) {
+        const hitId = getIntersectedPart(e.clientX, e.clientY);
+        if (hitId) onPartClicked(hitId);
+      }
+    });
+
+    dom.addEventListener('contextmenu', e => e.preventDefault());
+
+    dom.addEventListener('wheel', e => {
+      e.preventDefault();
+      camCtrl.targetRadius = Math.max(4, Math.min(18, camCtrl.targetRadius + e.deltaY * 0.008));
+    }, { passive: false });
+
+    dom.addEventListener('touchstart', e => {
+      if (e.touches.length === 2) {
+        pinchDist = Math.hypot(
+          e.touches[0].clientX - e.touches[1].clientX,
+          e.touches[0].clientY - e.touches[1].clientY
+        );
+      }
+    }, { passive: true });
+
+    dom.addEventListener('touchmove', e => {
+      if (e.touches.length === 2) {
+        const d = Math.hypot(
+          e.touches[0].clientX - e.touches[1].clientX,
+          e.touches[0].clientY - e.touches[1].clientY
+        );
+        const diff = pinchDist - d;
+        camCtrl.targetRadius = Math.max(4, Math.min(18, camCtrl.targetRadius + diff * 0.02));
+        pinchDist = d;
+      }
+    }, { passive: true });
+
+    // --- UI Elements ---
+    const elProgress = document.getElementById('progress-text');
+    const elPartsList = document.getElementById('parts-list');
+    const elInspBadge = document.getElementById('insp-badge');
+    const elInspTitle = document.getElementById('insp-title');
+    const elInspEn = document.getElementById('insp-en');
+    const elInspDesc = document.getElementById('insp-desc');
+    const elInspMeta = document.getElementById('insp-meta');
+    const elInspMat = document.getElementById('insp-material');
+    const elInspOrder = document.getElementById('insp-order');
+    const btnActionPart = document.getElementById('btn-action-part');
+    const btnActionLabel = document.getElementById('btn-action-label');
+    const btnFocusPart = document.getElementById('btn-focus-part');
+    const elSidePanel = document.getElementById('side-panel');
+
+    let toastTimer = null;
+    function showToast(msg, isWarn = false) {
+      const toast = document.getElementById('toast');
+      const inner = document.getElementById('toast-inner');
+      document.getElementById('toast-msg').textContent = msg;
+      inner.className = `glass px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold shadow-2xl flex items-center gap-2 ${
+        isWarn ? 'border-amber-500/50 text-amber-200' : 'border-sky-500/40 text-sky-100'
+      }`;
+      toast.style.opacity = '1';
+      toast.style.transform = 'translate(-50%, 0)';
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        toast.style.opacity = '0';
+        toast.style.transform = 'translate(-50%, -8px)';
+      }, 2600);
+    }
+
+    function canDisassemble(partId) {
+      if (state.mode === 'free') return { ok: true };
+      const p = state.parts[partId];
+      const blocking = p.meta.requires.filter(reqId => !state.parts[reqId].removed);
+      if (blocking.length > 0) {
+        const names = blocking.map(id => state.parts[id].meta.name).join('، ');
+        return { ok: false, reason: `يجب فك (${names}) أولاً في الوضع الإرشادي` };
+      }
+      return { ok: true };
+    }
+
+    function canAssemble(partId) {
+      if (state.mode === 'free') return { ok: true };
+      const dependents = PARTS_META.filter(m => m.requires.includes(partId) && !state.parts[m.id].removed);
+      if (dependents.length > 0) {
+        return { ok: false, reason: `يجب فك (${dependents[0].name}) قبل إعادة تركيب هذه القطعة` };
+      }
+      return { ok: true };
+    }
+
+    function togglePart(partId) {
+      const p = state.parts[partId];
+      if (!p) return;
+      if (!p.removed) {
+        if (partId === 'engine_block' && PARTS_META.some(m => m.id !== 'engine_block' && !state.parts[m.id].removed) && state.mode === 'guided') {
+          showToast('كتلة المحرك هي الهيكل الأساسي، فك الأجزاء المرتبطة بها أولاً', true);
+          playClickSound('blocked');
+          return;
+        }
+        const check = canDisassemble(partId);
+        if (!check.ok) {
+          showToast(check.reason, true);
+          playClickSound('blocked');
+          return;
+        }
+        p.removed = true;
+        p.targetFactor = 1;
+        playClickSound('remove');
+        showToast(`تم فك: ${p.meta.name}`);
+      } else {
+        const check = canAssemble(partId);
+        if (!check.ok) {
+          showToast(check.reason, true);
+          playClickSound('blocked');
+          return;
+        }
+        p.removed = false;
+        p.targetFactor = 0;
+        playClickSound('assemble');
+        showToast(`تم تركيب: ${p.meta.name}`);
+      }
+      updateUI();
+    }
+
+    function onPartClicked(partId) {
+      state.selectedId = partId;
+      if (state.quickClick) togglePart(partId);
+      else updateUI();
+      if (!state.quickClick && window.innerWidth < 1024) {
+        elSidePanel.classList.remove('translate-x-[120%]');
+      }
+    }
+
+    function getNextRecommendedId() {
+      for (const m of PARTS_META) {
+        if (!state.parts[m.id].removed && canDisassemble(m.id).ok) return m.id;
+      }
+      return null;
+    }
+
+    function refreshHighlights() {
+      const nextId = state.mode === 'guided' ? getNextRecommendedId() : null;
+      Object.values(state.parts).forEach(p => {
+        const isSelected = p.meta.id === state.selectedId;
+        const isHovered = p.meta.id === state.hoveredId;
+        const isNext = p.meta.id === nextId;
+
+        p.group.traverse(c => {
+          if (!c.isMesh || !c.material.emissive) return;
+          if (isSelected) {
+            c.material.emissive.setHex(0x0284c7);
+            c.material.emissiveIntensity = 0.55;
+          } else if (isHovered) {
+            c.material.emissive.setHex(0x38bdf8);
+            c.material.emissiveIntensity = 0.32;
+          } else if (isNext && !p.removed) {
+            c.material.emissive.setHex(0xf59e0b);
+            c.material.emissiveIntensity = 0.14;
+          } else {
+            c.material.emissive.setHex(c.userData.origEmissive);
+            c.material.emissiveIntensity = 0;
+          }
+
+          const isHousing = ['engine_block', 'cylinder_head', 'valve_cover', 'oil_pan', 'engine_cover'].includes(p.meta.id);
+          if (state.xray && isHousing && !p.removed) {
+            c.material.transparent = true;
+            c.material.opacity = 0.2;
+            c.material.depthWrite = false;
+          } else if (!p.removed) {
+            c.material.transparent = c.userData.origTransparent;
+            c.material.opacity = c.userData.origOpacity;
+            c.material.depthWrite = true;
+          }
+        });
+      });
+    }
+
+    function updateUI() {
+      const total = PARTS_META.length;
+      const removedCount = Object.values(state.parts).filter(p => p.removed).length;
+      elProgress.textContent = `تم فك ${removedCount} / ${total}`;
+
+      if (state.selectedId && state.parts[state.selectedId]) {
+        const p = state.parts[state.selectedId];
+        elInspBadge.textContent = p.removed ? 'مفكوكة' : 'مركّبة';
+        elInspBadge.className = `inline-block text-[10px] font-bold px-2 py-0.5 rounded-full mb-1 border ${
+          p.removed ? 'bg-amber-500/20 text-amber-300 border-amber-500/30' : 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30'
+        }`;
+        elInspTitle.textContent = p.meta.name;
+        elInspEn.textContent = p.meta.en;
+        elInspDesc.textContent = p.meta.desc;
+        elInspMeta.classList.remove('hidden');
+        elInspMat.textContent = p.meta.material;
+        elInspOrder.textContent = `الخطوة ${p.meta.order} من ${total}`;
+
+        btnActionPart.disabled = false;
+        btnFocusPart.disabled = false;
+        btnFocusPart.className = 'p-2 rounded-xl bg-slate-800 text-slate-200 hover:bg-slate-700 hover:text-white transition';
+        if (p.removed) {
+          btnActionLabel.textContent = 'إعادة تركيب القطعة';
+          btnActionPart.className = 'flex-1 py-2 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 bg-sky-500 hover:bg-sky-400 text-slate-950 transition-all shadow-lg shadow-sky-500/20';
+        } else {
+          btnActionLabel.textContent = 'فك القطعة الآن';
+          btnActionPart.className = 'flex-1 py-2 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 bg-amber-500 hover:bg-amber-400 text-slate-950 transition-all shadow-lg shadow-amber-500/20';
+        }
+      }
+
+      const nextId = state.mode === 'guided' ? getNextRecommendedId() : null;
+      elPartsList.innerHTML = '';
+      PARTS_META.forEach(m => {
+        const p = state.parts[m.id];
+        const isSel = state.selectedId === m.id;
+        const isNext = nextId === m.id;
+        const row = document.createElement('div');
+        row.className = `flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-xs cursor-pointer transition border ${
+          isSel
+            ? 'bg-sky-500/20 border-sky-400/50 text-white'
+            : p.removed
+              ? 'bg-slate-900/40 border-slate-800/60 text-slate-500 hover:bg-slate-800/50'
+              : 'bg-slate-800/40 border-slate-700/40 text-slate-200 hover:bg-slate-800/80'
+        } ${isNext && !isSel ? 'pulse-guide border-amber-400/50' : ''}`;
+
+        row.innerHTML = `
+          <div class="flex items-center gap-2 min-w-0">
+            <span class="w-5 h-5 rounded-md text-[10px] font-bold flex items-center justify-center shrink-0 ${
+              p.removed ? 'bg-slate-800 text-slate-500 line-through' : isNext ? 'bg-amber-500 text-slate-950' : 'bg-slate-700 text-slate-300'
+            }">${m.order}</span>
+            <span class="truncate font-semibold ${p.removed ? 'line-through' : ''}">${m.name}</span>
+          </div>
+          <button data-toggle="${m.id}" class="shrink-0 px-2 py-1 rounded-lg text-[10px] font-bold transition ${
+            p.removed
+              ? 'bg-sky-500/20 text-sky-300 hover:bg-sky-500/30'
+              : 'bg-amber-500/15 text-amber-300 hover:bg-amber-500/30'
+          }">${p.removed ? 'تركيب' : 'فك'}</button>
+        `;
+
+        row.addEventListener('click', (e) => {
+          if (e.target.closest('[data-toggle]')) {
+            e.stopPropagation();
+            state.selectedId = m.id;
+            togglePart(m.id);
+            return;
+          }
+          state.selectedId = m.id;
+          updateUI();
+        });
+        elPartsList.appendChild(row);
+      });
+
+      refreshHighlights();
+    }
+
+    // --- Event Listeners ---
+    document.getElementById('btn-mode-guided').addEventListener('click', () => {
+      state.mode = 'guided';
+      document.getElementById('btn-mode-guided').className = 'px-2.5 py-1.5 rounded-lg font-semibold transition-all bg-sky-500 text-slate-950';
+      document.getElementById('btn-mode-free').className = 'px-2.5 py-1.5 rounded-lg font-semibold transition-all text-slate-300 hover:text-white';
+      showToast('تم تفعيل الوضع الإرشادي (الترتيب الميكانيكي الصحيح)');
+      updateUI();
+    });
+
+    document.getElementById('btn-mode-free').addEventListener('click', () => {
+      state.mode = 'free';
+      document.getElementById('btn-mode-free').className = 'px-2.5 py-1.5 rounded-lg font-semibold transition-all bg-sky-500 text-slate-950';
+      document.getElementById('btn-mode-guided').className = 'px-2.5 py-1.5 rounded-lg font-semibold transition-all text-slate-300 hover:text-white';
+      showToast('تم تفعيل الوضع الحر (فك أي قطعة مباشرة)');
+      updateUI();
+    });
+
+    document.getElementById('btn-quick-click').addEventListener('click', () => {
+      state.quickClick = !state.quickClick;
+      const lbl = document.getElementById('quick-click-state');
+      lbl.textContent = state.quickClick ? 'مفعّل' : 'إيقاف';
+      lbl.className = state.quickClick ? 'text-amber-400 font-bold' : 'text-slate-400';
+      showToast(state.quickClick ? 'النقر المباشر على أي قطعة سيفكها فوراً' : 'النقر يحدد القطعة للفحص أولاً');
+    });
+
+    document.getElementById('btn-sound').addEventListener('click', () => {
+      soundEnabled = !soundEnabled;
+      const btn = document.getElementById('btn-sound');
+      btn.innerHTML = `<i data-lucide="${soundEnabled ? 'volume-2' : 'volume-x'}" class="w-4 h-4"></i>`;
+      if (window.lucide) lucide.createIcons();
+      updateEngineSound(state.engineRunning, state.rpm);
+    });
+
+    btnActionPart.addEventListener('click', () => {
+      if (state.selectedId) togglePart(state.selectedId);
+    });
+
+    btnFocusPart.addEventListener('click', () => {
+      if (!state.selectedId) return;
+      const p = state.parts[state.selectedId];
+      const box = new THREE.Box3().setFromObject(p.group);
+      const center = new THREE.Vector3();
+      box.getCenter(center);
+      camCtrl.goalTargetPos.copy(center);
+      camCtrl.targetRadius = 6.2;
+    });
+
+    document.getElementById('btn-next-step').addEventListener('click', () => {
+      const nextId = getNextRecommendedId();
+      if (nextId) {
+        state.selectedId = nextId;
+        togglePart(nextId);
+      } else {
+        showToast('تم تفكيك جميع القطع!');
+      }
+    });
+
+    document.getElementById('slider-explode').addEventListener('input', e => {
+      state.explode = parseFloat(e.target.value) / 100;
+      document.getElementById('explode-val').textContent = `${e.target.value}%`;
+    });
+
+    document.getElementById('btn-xray').addEventListener('click', () => {
+      state.xray = !state.xray;
+      const btn = document.getElementById('btn-xray');
+      btn.classList.toggle('text-sky-400', state.xray);
+      btn.classList.toggle('bg-sky-500/20', state.xray);
+      refreshHighlights();
+      showToast(state.xray ? 'تم تفعيل وضع الشفافية لرؤية المكابس بالداخل' : 'تم إيقاف وضع الشفافية');
+    });
+
+    document.getElementById('btn-engine-run').addEventListener('click', () => {
+      state.engineRunning = !state.engineRunning;
+      const btn = document.getElementById('btn-engine-run');
+      const lbl = document.getElementById('engine-run-label');
+      const rpmCtrl = document.getElementById('rpm-control');
+      if (state.engineRunning) {
+        lbl.textContent = 'إيقاف المحرك';
+        btn.className = 'px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 bg-rose-500/20 text-rose-300 border border-rose-500/30 hover:bg-rose-500/30 transition';
+        rpmCtrl.classList.remove('hidden');
+        rpmCtrl.classList.add('flex');
+      } else {
+        lbl.textContent = 'تشغيل المحرك';
+        btn.className = 'px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 hover:bg-emerald-500/30 transition';
+        rpmCtrl.classList.add('hidden');
+        rpmCtrl.classList.remove('flex');
+        animRefs.combustionFlashes.forEach(f => f.material.opacity = 0);
+      }
+      updateEngineSound(state.engineRunning, state.rpm);
+    });
+
+    document.getElementById('slider-rpm').addEventListener('input', e => {
+      state.rpm = parseInt(e.target.value, 10);
+      document.getElementById('rpm-val').textContent = state.rpm;
+      updateEngineSound(state.engineRunning, state.rpm);
+    });
+
+    document.getElementById('btn-disassemble-all').addEventListener('click', () => {
+      PARTS_META.forEach(m => {
+        if (m.id !== 'engine_block') {
+          state.parts[m.id].removed = true;
+          state.parts[m.id].targetFactor = 1;
+        }
+      });
+      playClickSound('remove');
+      showToast('تم فك جميع الأجزاء عن كتلة المحرك');
+      updateUI();
+    });
+
+    document.getElementById('btn-reassemble-all').addEventListener('click', () => {
+      PARTS_META.forEach(m => {
+        state.parts[m.id].removed = false;
+        state.parts[m.id].targetFactor = 0;
+      });
+      state.explode = 0;
+      document.getElementById('slider-explode').value = 0;
+      document.getElementById('explode-val').textContent = '0%';
+      camCtrl.goalTargetPos.set(0, 0.2, 0);
+      playClickSound('assemble');
+      showToast('تمت إعادة تجميع المحرك بالكامل');
+      updateUI();
+    });
+
+    document.querySelectorAll('.cam-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const preset = btn.dataset.cam;
+        camCtrl.goalTargetPos.set(0, 0.2, 0);
+        if (preset === 'iso') { camCtrl.targetTheta = 0.72; camCtrl.targetPhi = 1.08; camCtrl.targetRadius = 9.2; }
+        if (preset === 'front') { camCtrl.targetTheta = Math.PI / 2; camCtrl.targetPhi = 1.45; camCtrl.targetRadius = 8.5; }
+        if (preset === 'side') { camCtrl.targetTheta = 0; camCtrl.targetPhi = 1.45; camCtrl.targetRadius = 8.8; }
+        if (preset === 'top') { camCtrl.targetTheta = 0; camCtrl.targetPhi = 0.25; camCtrl.targetRadius = 9.5; }
+      });
+    });
+
+    document.getElementById('btn-toggle-panel').addEventListener('click', () => {
+      elSidePanel.classList.toggle('translate-x-[120%]');
+    });
+    document.getElementById('btn-close-panel').addEventListener('click', () => {
+      elSidePanel.classList.add('translate-x-[120%]');
+    });
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    // --- Animation Loop ---
+    let lastTime = performance.now();
+    function animate(now) {
+      requestAnimationFrame(animate);
+      const dt = Math.min((now - lastTime) / 1000, 0.05);
+      lastTime = now;
+
+      updateCamera();
+
+      Object.values(state.parts).forEach(p => {
+        p.animFactor += (p.targetFactor - p.animFactor) * 0.1;
+
+        const ex = p.meta.explodeVec[0] * state.explode + p.meta.removeVec[0] * p.animFactor;
+        const ey = p.meta.explodeVec[1] * state.explode + p.meta.removeVec[1] * p.animFactor;
+        const ez = p.meta.explodeVec[2] * state.explode + p.meta.removeVec[2] * p.animFactor;
+        p.group.position.set(ex, ey, ez);
+
+        if (p.removed || p.animFactor > 0.02) {
+          const alpha = Math.max(0, 1 - p.animFactor * 1.15);
+          p.group.visible = alpha > 0.02;
+          p.group.traverse(c => {
+            if (c.isMesh) {
+              c.material.transparent = true;
+              c.material.opacity = alpha;
+            }
+          });
+        } else {
+          p.group.visible = true;
+        }
+      });
+
+      if (state.engineRunning) {
+        const speed = (state.rpm / 60) * Math.PI * 2 * 0.15;
+        state.crankAngle += speed * dt;
+
+        if (animRefs.crankGroup) animRefs.crankGroup.rotation.x = state.crankAngle;
+        if (animRefs.intakeCam) animRefs.intakeCam.rotation.x = state.crankAngle * 0.5;
+        if (animRefs.exhaustCam) animRefs.exhaustCam.rotation.x = state.crankAngle * 0.5;
+        animRefs.pulleys.forEach(pul => pul.rotation.x = state.crankAngle);
+
+        animRefs.pistons.forEach((piston, idx) => {
+          const theta = state.crankAngle + crankAnglesOffset[idx];
+          const stroke = Math.cos(theta) * 0.24;
+          piston.position.y = stroke;
+          if (animRefs.conRods[idx]) {
+            animRefs.conRods[idx].position.y = -0.5 + stroke * 0.7;
+            animRefs.conRods[idx].rotation.x = Math.sin(theta) * 0.18;
+          }
+          // Subtle combustion flash near top dead center (TDC)
+          if (animRefs.combustionFlashes[idx]) {
+            const tdc = Math.max(0, Math.cos(theta));
+            animRefs.combustionFlashes[idx].material.opacity = tdc > 0.92 ? (tdc - 0.92) * 8 : 0;
+          }
+        });
+      }
+
+      renderer.render(scene, camera);
+    }
+
+    updateUI();
+    requestAnimationFrame(animate);
+  })();
+  </script>
+</body>
+</html>
+```
